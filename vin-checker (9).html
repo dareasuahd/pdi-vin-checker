@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>PDI VIN Checker</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+<style>
+:root {
+  --bg: #f4f5f7;
+  --white: #ffffff;
+  --border: #dde1e8;
+  --border-strong: #c4cad4;
+  --text: #0d1117;
+  --text-2: #3d4452;
+  --text-3: #6b7280;
+  --accent: #1d4ed8;
+  --accent-hover: #1e40af;
+  --accent-light: #eff6ff;
+  --danger: #b91c1c;
+  --danger-light: #fef2f2;
+  --success: #15803d;
+  --success-light: #f0fdf4;
+  --warning-light: #fffbeb;
+  --sans: 'Inter', sans-serif;
+  --mono: 'JetBrains Mono', monospace;
+  --radius: 8px;
+  --shadow: 0 1px 3px rgba(0,0,0,.08), 0 1px 2px rgba(0,0,0,.06);
+  --shadow-md: 0 4px 6px rgba(0,0,0,.07), 0 2px 4px rgba(0,0,0,.06);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+body { background: var(--bg); color: var(--text); font-family: var(--sans); min-height: 100vh; -webkit-font-smoothing: antialiased; }
+
+/* LOADING */
+.loading { position: fixed; inset: 0; background: var(--white); z-index: 9999; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; }
+.loading.hidden { display: none; }
+.loading-logo { width: 48px; height: 48px; background: var(--accent); border-radius: 12px; display: flex; align-items: center; justify-content: center; }
+.loading-logo svg { width: 24px; height: 24px; stroke: white; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.spinner { width: 24px; height: 24px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin .7s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.loading-text { font-size: 13px; color: var(--text-3); font-weight: 500; }
+
+/* AUTH SCREENS */
+.screen { position: fixed; inset: 0; background: var(--bg); z-index: 999; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; overflow-y: auto; }
+.screen.hidden { display: none; }
+
+.auth-header { text-align: center; margin-bottom: 28px; }
+.auth-logo { width: 44px; height: 44px; background: var(--accent); border-radius: 10px; display: flex; align-items: center; justify-content: center; margin: 0 auto 16px; }
+.auth-logo svg { width: 22px; height: 22px; stroke: white; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.auth-title { font-size: 20px; font-weight: 700; letter-spacing: -.4px; color: var(--text); margin-bottom: 4px; }
+.auth-sub { font-size: 13px; color: var(--text-3); }
+
+.form-card { width: 100%; max-width: 380px; background: var(--white); border: 1px solid var(--border); border-radius: 12px; padding: 20px; margin-bottom: 10px; box-shadow: var(--shadow); }
+.form-section-title { font-size: 11px; font-weight: 600; color: var(--text-3); text-transform: uppercase; letter-spacing: .08em; margin-bottom: 14px; }
+
+.field { margin-bottom: 12px; }
+.field label { font-size: 12px; font-weight: 500; color: var(--text-2); display: block; margin-bottom: 5px; }
+.inp-wrap { position: relative; }
+.inp-wrap input, .field input, .field select {
+  width: 100%; background: var(--white); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 9px 13px; color: var(--text);
+  font-size: 14px; font-family: var(--sans); outline: none; transition: border-color .15s, box-shadow .15s;
+}
+.inp-wrap input { padding-right: 38px; }
+.inp-wrap input:focus, .field input:focus, .field select:focus {
+  border-color: var(--accent); box-shadow: 0 0 0 3px rgba(29,78,216,.12);
+}
+.pw-eye { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); background: none; border: none; color: var(--text-3); cursor: pointer; padding: 3px; display: flex; align-items: center; }
+.pw-eye svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 2; }
+.err-msg { font-size: 12px; color: var(--danger); margin-top: 5px; display: none; align-items: center; gap: 4px; }
+.ok-msg { font-size: 12px; color: var(--success); margin-top: 5px; display: none; }
+
+.btn-primary { width: 100%; padding: 10px 16px; background: var(--accent); border: none; border-radius: var(--radius); color: var(--white); font-size: 14px; font-weight: 500; font-family: var(--sans); cursor: pointer; transition: background .15s; margin-top: 6px; letter-spacing: -.1px; }
+.btn-primary:hover { background: var(--accent-hover); }
+.btn-primary:active { opacity: .9; }
+.btn-primary:disabled { opacity: .5; cursor: not-allowed; }
+.btn-link { background: none; border: none; color: var(--accent); font-size: 13px; cursor: pointer; padding: 8px 0; display: block; text-align: center; width: 100%; max-width: 380px; font-family: var(--sans); font-weight: 500; }
+.divider-or { width: 100%; max-width: 380px; display: flex; align-items: center; gap: 12px; margin: 8px 0; }
+.divider-or span { font-size: 12px; color: var(--text-3); white-space: nowrap; }
+.divider-or::before, .divider-or::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+.btn-outline { width: 100%; max-width: 380px; padding: 10px; background: var(--white); border: 1px solid var(--border); border-radius: var(--radius); color: var(--text-2); font-size: 14px; font-weight: 500; font-family: var(--sans); cursor: pointer; transition: background .15s, border-color .15s; }
+.btn-outline:hover { background: var(--bg); border-color: var(--border-strong); }
+
+/* USER LIST */
+.user-list { width: 100%; max-width: 380px; margin-bottom: 10px; }
+.user-item { display: flex; align-items: center; gap: 12px; background: var(--white); border: 1px solid var(--border); border-radius: 10px; padding: 11px 14px; margin-bottom: 8px; cursor: pointer; transition: border-color .15s, box-shadow .15s; box-shadow: var(--shadow); }
+.user-item:hover { border-color: var(--border-strong); }
+.user-item:active { box-shadow: none; }
+.u-avatar { width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; color: var(--white); flex-shrink: 0; font-family: var(--mono); }
+.u-info { flex: 1; }
+.u-name { font-size: 14px; font-weight: 600; color: var(--text); }
+.u-meta { font-size: 11px; color: var(--text-3); margin-top: 1px; }
+.u-chevron { color: var(--text-3); display: flex; }
+.u-chevron svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 2; }
+.u-del { background: none; border: none; color: var(--text-3); cursor: pointer; padding: 4px 8px; border-radius: 6px; margin-left: 2px; display: flex; }
+.u-del svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 2; }
+.u-del:hover { color: var(--danger); background: var(--danger-light); }
+
+/* TOAST */
+.toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--white); padding: 8px 16px; border-radius: 20px; font-size: 12px; font-weight: 500; opacity: 0; transition: opacity .2s; z-index: 500; pointer-events: none; white-space: nowrap; font-family: var(--sans); box-shadow: var(--shadow-md); }
+.toast.show { opacity: 1; }
+.toast.err { background: var(--danger); }
+
+/* APP HEADER */
+.app-header { background: var(--white); border-bottom: 1px solid var(--border); padding: 0 16px; display: flex; align-items: center; gap: 10px; position: sticky; top: 0; z-index: 100; height: 52px; box-shadow: var(--shadow); }
+.app-logo { width: 28px; height: 28px; background: var(--accent); border-radius: 7px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.app-logo svg { width: 14px; height: 14px; stroke: white; fill: none; stroke-width: 2.5; stroke-linecap: round; }
+.app-name { font-size: 14px; font-weight: 700; letter-spacing: -.3px; color: var(--text); }
+.app-user { font-size: 11px; color: var(--text-3); margin-left: 4px; }
+.header-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.stat-badge { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 3px 8px; font-size: 11px; color: var(--text-2); font-family: var(--mono); font-weight: 500; }
+.stat-badge.alert { border-color: #fca5a5; background: var(--danger-light); color: var(--danger); }
+.btn-signout { background: none; border: 1px solid var(--border); border-radius: var(--radius); color: var(--text-3); font-size: 11px; font-weight: 500; padding: 4px 10px; cursor: pointer; font-family: var(--sans); transition: all .15s; white-space: nowrap; }
+.btn-signout:hover { color: var(--danger); border-color: #fca5a5; background: var(--danger-light); }
+
+/* NAV TABS */
+.nav-tabs { background: var(--white); border-bottom: 1px solid var(--border); display: flex; }
+.nav-tab { flex: 1; padding: 10px; text-align: center; font-size: 12px; font-weight: 500; color: var(--text-3); cursor: pointer; border-bottom: 2px solid transparent; transition: all .15s; font-family: var(--sans); }
+.nav-tab.active { color: var(--accent); border-bottom-color: var(--accent); background: var(--accent-light); }
+
+/* PAGES */
+.page { display: none; padding: 14px; }
+.page.active { display: block; }
+
+/* CHECK PAGE */
+.scan-btn { width: 100%; padding: 11px 16px; background: var(--accent); border: none; border-radius: var(--radius); color: var(--white); font-size: 13px; font-weight: 600; font-family: var(--sans); cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 10px; letter-spacing: -.1px; box-shadow: var(--shadow); transition: background .15s; }
+.scan-btn:hover { background: var(--accent-hover); }
+.scan-btn svg { width: 15px; height: 15px; stroke: white; fill: none; stroke-width: 2; stroke-linecap: round; }
+#reader { border-radius: var(--radius); overflow: hidden; margin-bottom: 10px; display: none; border: 1px solid var(--border); box-shadow: var(--shadow); }
+#reader video { border-radius: var(--radius); }
+#reader__dashboard { background: var(--white) !important; border: none !important; padding: 8px !important; }
+#reader__dashboard_section_swaplink { color: var(--accent) !important; font-size: 12px !important; }
+#reader__status_span { color: var(--text-3) !important; font-size: 11px !important; }
+#reader__camera_selection { background: var(--bg) !important; color: var(--text) !important; border: 1px solid var(--border) !important; border-radius: 6px !important; padding: 6px 10px !important; width: 100% !important; font-size: 12px !important; }
+#reader__filescan_input { display: none !important; }
+.stop-scan-btn { width: 100%; padding: 9px; background: var(--danger-light); border: 1px solid #fca5a5; border-radius: var(--radius); color: var(--danger); font-size: 13px; font-weight: 500; cursor: pointer; margin-bottom: 10px; display: none; font-family: var(--sans); }
+.scan-tip { font-size: 12px; color: var(--text-3); text-align: center; margin-bottom: 10px; display: none; padding: 8px 12px; background: var(--warning-light); border-radius: var(--radius); border: 1px solid #fde68a; }
+.separator { display: flex; align-items: center; gap: 10px; margin: 8px 0; }
+.separator span { font-size: 11px; color: var(--text-3); white-space: nowrap; font-weight: 500; }
+.separator::before, .separator::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+
+.vin-input-wrap { position: relative; margin-bottom: 10px; }
+.vin-field { width: 100%; background: var(--white); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 38px 12px 13px; font-family: var(--mono); font-size: 17px; font-weight: 500; letter-spacing: .06em; color: var(--text); text-transform: uppercase; outline: none; transition: border-color .15s, box-shadow .15s; box-shadow: var(--shadow); }
+.vin-field:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(29,78,216,.12); }
+.vin-field::placeholder { color: var(--text-3); font-weight: 400; letter-spacing: 0; font-size: 14px; }
+.vin-clear { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); background: none; border: none; color: var(--text-3); cursor: pointer; padding: 4px; display: flex; }
+.vin-clear svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 2; }
+.check-btn { width: 100%; padding: 11px; background: var(--accent); border: none; border-radius: var(--radius); color: var(--white); font-size: 14px; font-weight: 600; font-family: var(--sans); cursor: pointer; margin-bottom: 14px; letter-spacing: -.1px; box-shadow: var(--shadow); transition: background .15s; }
+.check-btn:hover { background: var(--accent-hover); }
+.check-btn:active { opacity: .9; }
+
+.result-card { border-radius: 10px; padding: 16px; text-align: center; display: none; animation: fadeUp .18s ease; border: 1px solid; }
+@keyframes fadeUp { from { transform: translateY(6px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+.result-card.bad { background: var(--danger-light); border-color: #fca5a5; }
+.result-card.good { background: var(--success-light); border-color: #86efac; }
+.result-label { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 20px; font-size: 12px; font-weight: 600; margin-bottom: 8px; }
+.result-card.bad .result-label { background: #fee2e2; color: var(--danger); }
+.result-card.good .result-label { background: #dcfce7; color: var(--success); }
+.result-label svg { width: 13px; height: 13px; stroke: currentColor; fill: none; stroke-width: 2.5; stroke-linecap: round; }
+.result-title { font-size: 16px; font-weight: 700; margin-bottom: 4px; letter-spacing: -.3px; }
+.result-card.bad .result-title { color: var(--danger); }
+.result-card.good .result-title { color: var(--success); }
+.result-desc { font-size: 12px; color: var(--text-3); margin-bottom: 10px; }
+.result-vin-tag { font-family: var(--mono); font-size: 12px; color: var(--text-2); background: rgba(0,0,0,.05); padding: 5px 12px; border-radius: 6px; display: inline-block; font-weight: 500; }
+
+/* STATS */
+.stats-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-bottom: 14px; }
+.stat-card { background: var(--white); border: 1px solid var(--border); border-radius: 10px; padding: 12px 8px; text-align: center; box-shadow: var(--shadow); }
+.stat-number { font-size: 24px; font-weight: 700; font-family: var(--mono); letter-spacing: -1px; }
+.stat-name { font-size: 10px; color: var(--text-3); margin-top: 2px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+.problems-table { background: var(--white); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; margin-bottom: 12px; box-shadow: var(--shadow); }
+.table-header { padding: 10px 14px; font-size: 11px; font-weight: 600; color: var(--danger); text-transform: uppercase; letter-spacing: .07em; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; background: var(--danger-light); }
+.table-row { display: flex; justify-content: space-between; align-items: center; padding: 9px 14px; border-bottom: 1px solid var(--border); font-family: var(--mono); font-size: 12px; font-weight: 500; }
+.table-row:last-child { border-bottom: none; }
+.table-row:nth-child(even) { background: var(--bg); }
+.row-time { font-size: 11px; color: var(--text-3); font-weight: 400; }
+
+/* LIST PAGE */
+.page-section { background: var(--white); border: 1px solid var(--border); border-radius: 10px; padding: 14px; margin-bottom: 12px; box-shadow: var(--shadow); }
+.section-label { font-size: 11px; font-weight: 600; color: var(--text-3); text-transform: uppercase; letter-spacing: .07em; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+.sync-indicator { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; color: var(--success); background: var(--success-light); padding: 2px 7px; border-radius: 4px; font-weight: 600; border: 1px solid #86efac; }
+.sync-indicator::before { content: ''; width: 6px; height: 6px; background: var(--success); border-radius: 50%; }
+.input-row { display: flex; gap: 8px; margin-bottom: 10px; }
+.input-row input { flex: 1; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 9px 12px; color: var(--text); font-family: var(--mono); font-size: 13px; font-weight: 500; text-transform: uppercase; outline: none; transition: border-color .15s; }
+.input-row input:focus { border-color: var(--accent); background: var(--white); box-shadow: 0 0 0 3px rgba(29,78,216,.1); }
+.input-row button, .btn-add-all { padding: 9px 14px; background: var(--accent); border: none; border-radius: var(--radius); color: var(--white); font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; font-family: var(--sans); transition: background .15s; }
+.input-row button:hover, .btn-add-all:hover { background: var(--accent-hover); }
+.btn-add-all { width: 100%; padding: 9px; }
+.bulk-textarea { width: 100%; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; color: var(--text); font-family: var(--mono); font-size: 12px; resize: vertical; min-height: 70px; outline: none; margin-bottom: 8px; transition: border-color .15s; }
+.bulk-textarea:focus { border-color: var(--accent); background: var(--white); }
+.vin-table { background: var(--white); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; margin-bottom: 12px; box-shadow: var(--shadow); }
+.vin-table-header { padding: 9px 14px; font-size: 11px; font-weight: 600; color: var(--text-3); text-transform: uppercase; letter-spacing: .07em; border-bottom: 1px solid var(--border); background: var(--bg); }
+.vin-table-row { display: flex; align-items: center; justify-content: space-between; padding: 9px 14px; border-bottom: 1px solid var(--border); font-family: var(--mono); font-size: 12px; font-weight: 500; }
+.vin-table-row:last-child { border-bottom: none; }
+.vin-table-row:nth-child(even) { background: var(--bg); }
+.del-btn { background: none; border: none; color: var(--text-3); cursor: pointer; padding: 3px 6px; border-radius: 5px; display: flex; transition: all .15s; }
+.del-btn svg { width: 13px; height: 13px; stroke: currentColor; fill: none; stroke-width: 2; }
+.del-btn:hover { color: var(--danger); background: var(--danger-light); }
+.empty-state { padding: 28px; text-align: center; color: var(--text-3); font-size: 13px; }
+.action-row { width: 100%; padding: 10px 14px; background: var(--white); border: 1px solid var(--border); border-radius: var(--radius); color: var(--text-2); font-size: 13px; font-weight: 500; cursor: pointer; margin-bottom: 8px; font-family: var(--sans); transition: background .15s, border-color .15s; display: flex; align-items: center; gap: 8px; text-align: left; }
+.action-row svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; flex-shrink: 0; }
+.action-row:hover { background: var(--bg); border-color: var(--border-strong); }
+.action-row.danger { color: var(--danger); border-color: #fca5a5; }
+.action-row.danger:hover { background: var(--danger-light); }
+</style>
+</head>
+<body>
+
+<!-- LOADING -->
+<div class="loading" id="loading">
+  <div class="loading-logo">
+    <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+  </div>
+  <div class="spinner"></div>
+  <div class="loading-text">Loading PDI VIN Checker...</div>
+</div>
+
+<!-- ACCOUNTS SCREEN -->
+<div class="screen hidden" id="screen-accounts">
+  <div class="auth-header">
+    <div class="auth-logo"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg></div>
+    <div class="auth-title">PDI VIN Checker</div>
+    <div class="auth-sub">Select an account to continue</div>
+  </div>
+  <div style="font-size:11px;font-weight:600;color:var(--text-3);text-transform:uppercase;letter-spacing:.08em;margin-bottom:8px;width:100%;max-width:380px;" id="acc-label" style="display:none">Accounts</div>
+  <div class="user-list" id="user-list"></div>
+  <div class="divider-or" id="acc-div" style="display:none"><span>or</span></div>
+  <button class="btn-outline" onclick="showScreen('screen-create')">Create New Account</button>
+</div>
+
+<!-- CREATE -->
+<div class="screen hidden" id="screen-create">
+  <div class="auth-header">
+    <div class="auth-logo"><svg viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></div>
+    <div class="auth-title">Create Account</div>
+    <div class="auth-sub">Set up your PDI account</div>
+  </div>
+  <div class="form-card">
+    <div class="form-section-title">Account Details</div>
+    <div class="field"><label>Full Name</label><input type="text" id="c-name" placeholder="e.g. Ahmed Ali" maxlength="30" autocomplete="off"/></div>
+    <div class="field"><label>Email Address</label><input type="email" id="c-email" placeholder="you@company.com" autocomplete="email"/></div>
+    <div class="field"><label>Password</label><div class="inp-wrap"><input type="password" id="c-pass" placeholder="Minimum 6 characters" maxlength="30"/><button class="pw-eye" onclick="togglePw('c-pass',this)"><svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button></div></div>
+    <div class="field"><label>Confirm Password</label><div class="inp-wrap"><input type="password" id="c-pass2" placeholder="Repeat password" maxlength="30" onkeydown="if(event.key==='Enter')doRegister()"/><button class="pw-eye" onclick="togglePw('c-pass2',this)"><svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button></div><div class="err-msg" id="c-err">Check your information and try again</div></div>
+    <button class="btn-primary" id="c-btn" onclick="doRegister()">Create Account</button>
+  </div>
+  <button class="btn-link" onclick="showScreen('screen-login')">Already have an account? Sign in</button>
+</div>
+
+<!-- LOGIN -->
+<div class="screen hidden" id="screen-login">
+  <div class="auth-header">
+    <div class="auth-logo"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg></div>
+    <div class="auth-title">Sign In</div>
+    <div class="auth-sub">PDI VIN Checker — Vehicle Inspection System</div>
+  </div>
+  <div class="form-card">
+    <div class="form-section-title">Credentials</div>
+    <div class="field"><label>Email Address</label><input type="email" id="l-email" placeholder="you@company.com" autocomplete="email"/></div>
+    <div class="field"><label>Password</label><div class="inp-wrap"><input type="password" id="l-pass" placeholder="Enter your password" maxlength="30" onkeydown="if(event.key==='Enter')doLogin()"/><button class="pw-eye" onclick="togglePw('l-pass',this)"><svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button></div><div class="err-msg" id="l-err">Incorrect email or password</div></div>
+    <button class="btn-primary" id="l-btn" onclick="doLogin()">Sign In</button>
+  </div>
+  <button class="btn-link" onclick="showForgot()">Forgot your password?</button>
+  <div style="margin-top:20px;width:100%;max-width:380px;text-align:center">
+    <button onclick="showAdminPrompt()" style="background:none;border:none;color:var(--border);font-size:11px;cursor:pointer;font-family:var(--sans);">Administrator Access</button>
+  </div>
+</div>
+
+<!-- ADMIN ACCESS -->
+<div class="screen hidden" id="screen-admin">
+  <div class="auth-header">
+    <div class="auth-logo" style="background:#374151"><svg viewBox="0 0 24 24" style="width:22px;height:22px;stroke:white;fill:none;stroke-width:2;stroke-linecap:round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></div>
+    <div class="auth-title">Administrator Access</div>
+    <div class="auth-sub">Enter the admin code to manage accounts</div>
+  </div>
+  <div class="form-card">
+    <div class="field">
+      <label>Admin Code</label>
+      <div class="inp-wrap">
+        <input type="password" id="admin-code" placeholder="Enter admin code..." onkeydown="if(event.key==='Enter')checkAdminCode()"/>
+        <button class="pw-eye" onclick="togglePw('admin-code',this)"><svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
+      </div>
+      <div class="err-msg" id="admin-err">Incorrect admin code</div>
+    </div>
+    <button class="btn-primary" onclick="checkAdminCode()">Verify</button>
+  </div>
+  <button class="btn-link" onclick="showScreen('screen-login')">Return to Sign In</button>
+</div>
+
+<!-- ADMIN PANEL -->
+<div class="screen hidden" id="screen-admin-panel">
+  <div class="auth-header">
+    <div class="auth-logo" style="background:#374151"><svg viewBox="0 0 24 24" style="width:22px;height:22px;stroke:white;fill:none;stroke-width:2;stroke-linecap:round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></div>
+    <div class="auth-title">Admin Panel</div>
+    <div class="auth-sub">Create and manage user accounts</div>
+  </div>
+  <div class="form-card">
+    <div class="form-section-title">Create New Account</div>
+    <div class="field"><label>Full Name</label><input type="text" id="a-name" placeholder="e.g. Ahmed Ali" maxlength="30" autocomplete="off"/></div>
+    <div class="field"><label>Email Address</label><input type="email" id="a-email" placeholder="user@company.com" autocomplete="off"/></div>
+    <div class="field">
+      <label>Password</label>
+      <div class="inp-wrap">
+        <input type="password" id="a-pass" placeholder="Minimum 6 characters" maxlength="30" onkeydown="if(event.key==='Enter')adminCreateUser()"/>
+        <button class="pw-eye" onclick="togglePw('a-pass',this)"><svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
+      </div>
+      <div class="err-msg" id="a-err"></div>
+      <div class="ok-msg" id="a-ok">Account created successfully</div>
+    </div>
+    <button class="btn-primary" id="a-btn" onclick="adminCreateUser()">Create Account</button>
+  </div>
+  <button class="btn-link" onclick="showScreen('screen-login')">Return to Sign In</button>
+</div>
+<div class="screen hidden" id="screen-forgot">
+  <div class="auth-header">
+    <div class="auth-logo" style="background:#b45309"><svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div>
+    <div class="auth-title">Reset Password</div>
+    <div class="auth-sub">Enter your email to receive a reset link</div>
+  </div>
+  <div class="form-card">
+    <div class="field"><label>Email Address</label><input type="email" id="f-email" placeholder="you@company.com" onkeydown="if(event.key==='Enter')doForgot()"/><div class="err-msg" id="f-err">Email address not found</div><div class="ok-msg" id="f-ok">Reset link sent. Please check your inbox.</div></div>
+    <button class="btn-primary" id="f-btn" onclick="doForgot()">Send Reset Link</button>
+  </div>
+  <button class="btn-link" onclick="showScreen('screen-login')">Return to Sign In</button>
+</div>
+
+<!-- TOAST -->
+<div class="toast" id="toast"></div>
+
+<!-- APP -->
+<div id="app" style="display:none">
+  <div class="app-header">
+    <div class="app-logo"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg></div>
+    <div>
+      <div class="app-name">PDI VIN Checker</div>
+    </div>
+    <div class="app-user" id="h-user"></div>
+    <div class="header-right">
+      <div class="stat-badge">VINs: <span id="h-total">0</span></div>
+      <div class="stat-badge alert">Issues: <span id="h-found">0</span></div>
+      <button class="btn-signout" onclick="doLogout()">Sign out</button>
+    </div>
+  </div>
+
+  <div class="nav-tabs">
+    <div class="nav-tab active" onclick="goTab('check')">Check</div>
+    <div class="nav-tab" onclick="goTab('stats')">Statistics</div>
+    <div class="nav-tab" onclick="goTab('list')">VIN List</div>
+  </div>
+
+  <!-- CHECK -->
+  <div class="page active" id="page-check">
+    <button class="scan-btn" id="scan-btn" onclick="toggleScan()">
+      <svg viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg>
+      <span id="s-text">Scan Barcode</span>
+    </button>
+    <div id="reader"></div>
+    <div class="scan-tip" id="scan-tip">Align the vehicle barcode within the scan area</div>
+    <button class="stop-scan-btn" id="stop-scan" onclick="stopScan()">Stop Scanning</button>
+    <div class="separator"><span>or enter manually</span></div>
+    <div class="vin-input-wrap">
+      <input class="vin-field" type="text" id="vin-in" maxlength="17" placeholder="Enter VIN number" oninput="this.value=this.value.toUpperCase()" onkeydown="if(event.key==='Enter')doCheck()"/>
+      <button class="vin-clear" onclick="clrVin()"><svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+    </div>
+    <button class="check-btn" onclick="doCheck()">Check Vehicle</button>
+    <div class="result-card" id="result">
+      <div class="result-label" id="r-label"><svg id="r-icon-svg" viewBox="0 0 24 24"></svg><span id="r-label-text"></span></div>
+      <div class="result-title" id="r-title"></div>
+      <div class="result-desc" id="r-sub"></div>
+      <div class="result-vin-tag" id="r-vin"></div>
+    </div>
+  </div>
+
+  <!-- STATS -->
+  <div class="page" id="page-stats">
+    <div class="stats-grid">
+      <div class="stat-card"><div class="stat-number" id="s-total" style="color:var(--accent)">0</div><div class="stat-name">Total VINs</div></div>
+      <div class="stat-card"><div class="stat-number" id="s-chk" style="color:var(--text)">0</div><div class="stat-name">Checked</div></div>
+      <div class="stat-card"><div class="stat-number" id="s-fnd" style="color:var(--danger)">0</div><div class="stat-name">Problems</div></div>
+    </div>
+    <div class="problems-table">
+      <div class="table-header"><span>Problem Vehicles Detected</span><span id="fnd-cnt">0 records</span></div>
+      <div id="found-list"><div class="empty-state">No problem vehicles have been detected</div></div>
+    </div>
+    <button class="action-row" onclick="expFoundPDF()">
+      <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+      Export Problem List as PDF
+    </button>
+    <button class="action-row danger" onclick="rstStats()">
+      <svg viewBox="0 0 24 24"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 .49-3.51"/></svg>
+      Reset All Statistics
+    </button>
+  </div>
+
+  <!-- LIST -->
+  <div class="page" id="page-list">
+    <div class="page-section">
+      <div class="section-label">Add Problem VINs <span class="sync-indicator">Cloud Synced</span></div>
+      <div class="input-row">
+        <input type="text" id="add-in" maxlength="17" placeholder="Enter VIN number..." oninput="this.value=this.value.toUpperCase()" onkeydown="if(event.key==='Enter')addOne()"/>
+        <button onclick="addOne()">Add</button>
+      </div>
+      <div class="separator" style="margin-bottom:10px"><span>or paste multiple</span></div>
+      <textarea class="bulk-textarea" id="bulk-in" placeholder="One VIN per line:&#10;JTFBU71J4SB094539&#10;2T1BURHE0JC050100&#10;..."></textarea>
+      <button class="btn-add-all" onclick="addBulk()">Add All VINs</button>
+    </div>
+    <div class="vin-table">
+      <div class="vin-table-header">Problem VIN List — <span id="list-cnt">0</span> entries</div>
+      <div id="vlist"><div class="empty-state">No VINs have been added</div></div>
+    </div>
+    <button class="action-row" onclick="expAllPDF()">
+      <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+      Export Full VIN List as PDF
+    </button>
+    <button class="action-row danger" onclick="clrAll()">
+      <svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+      Clear All Data
+    </button>
+  </div>
+</div>
+
+<script>
+const firebaseConfig = {
+  apiKey: "AIzaSyALqgP9cf2RsqELP2mKSxk0GCsrDHCAouA",
+  authDomain: "pdi-vin-checker.firebaseapp.com",
+  projectId: "pdi-vin-checker",
+  storageBucket: "pdi-vin-checker.firebasestorage.app",
+  messagingSenderId: "511169302619",
+  appId: "1:511169302619:web:6082fec5e1c48e5541ef7e",
+  measurementId: "G-1LBM1RWEXC"
+};
+firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth();
+const db = firebase.firestore();
+
+// Fallback: if Firebase takes too long, show login
+const loadingTimeout = setTimeout(() => {
+  if (!document.getElementById('loading').classList.contains('hidden')) {
+    document.getElementById('loading').classList.add('hidden');
+    showScreen('screen-login');
+  }
+}, 4000);
+
+const COLORS = ['#1d4ed8','#0f766e','#b45309','#7c3aed','#be123c','#065f46'];
+let currentUser=null,vinSet=new Set(),chkCnt=0,fndList=[],html5QR=null,isScanning=false,saveTimer=null,unsub=null;
+const ALL_SCREENS=['screen-accounts','screen-create','screen-login','screen-forgot','screen-admin','screen-admin-panel'];
+
+function showScreen(id){ALL_SCREENS.forEach(s=>document.getElementById(s).classList.toggle('hidden',s!==id));document.getElementById('app').style.display='none';document.getElementById('loading').classList.add('hidden');}
+function togglePw(id,btn){const inp=document.getElementById(id);inp.type=inp.type==='password'?'text':'password';const paths=btn.querySelectorAll('path,circle');if(inp.type==='text'){btn.innerHTML='<svg viewBox="0 0 24 24" style="width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';}else{btn.innerHTML='<svg viewBox="0 0 24 24" style="width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';}}
+function showToast(msg,err){const t=document.getElementById('toast');t.textContent=msg;t.className='toast show'+(err?' err':'');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('show'),2000);}
+
+function doLogin(){const email=document.getElementById('l-email').value.trim();const pass=document.getElementById('l-pass').value;const err=document.getElementById('l-err');const btn=document.getElementById('l-btn');err.style.display='none';btn.disabled=true;btn.textContent='Signing in...';auth.signInWithEmailAndPassword(email,pass).catch(()=>{err.style.display='block';btn.disabled=false;btn.textContent='Sign In';});}
+function doRegister(){const name=document.getElementById('c-name').value.trim();const email=document.getElementById('c-email').value.trim();const pass=document.getElementById('c-pass').value;const pass2=document.getElementById('c-pass2').value;const err=document.getElementById('c-err');const btn=document.getElementById('c-btn');err.style.display='none';if(!name||!email||!pass){err.textContent='Please complete all fields';err.style.display='block';return;}if(pass!==pass2){err.textContent='Passwords do not match';err.style.display='block';return;}if(pass.length<6){err.textContent='Password must be at least 6 characters';err.style.display='block';return;}btn.disabled=true;btn.textContent='Creating account...';auth.createUserWithEmailAndPassword(email,pass).then(c=>c.user.updateProfile({displayName:name})).catch(e=>{err.textContent=e.message;err.style.display='block';btn.disabled=false;btn.textContent='Create Account';});}
+function doLogout(){stopScan();if(unsub){unsub();unsub=null;}auth.signOut();}
+function showForgot(){showScreen('screen-forgot');document.getElementById('f-ok').style.display='none';document.getElementById('f-err').style.display='none';}
+function doForgot(){const email=document.getElementById('f-email').value.trim();const btn=document.getElementById('f-btn');btn.disabled=true;btn.textContent='Sending...';auth.sendPasswordResetEmail(email).then(()=>{document.getElementById('f-ok').style.display='block';btn.disabled=false;btn.textContent='Send Reset Link';}).catch(()=>{document.getElementById('f-err').style.display='block';btn.disabled=false;btn.textContent='Send Reset Link';});}
+
+function startSync(uid){if(unsub)unsub();unsub=db.collection('users').doc(uid).onSnapshot(doc=>{if(doc.exists){const d=doc.data();vinSet=new Set(d.vinList||[]);chkCnt=d.chkCnt||0;fndList=d.fndList||[];}else{vinSet=new Set();chkCnt=0;fndList=[];}renderVList();renderFList();ui();});}
+function saveToCloud(){if(!currentUser)return;clearTimeout(saveTimer);saveTimer=setTimeout(()=>{db.collection('users').doc(currentUser.uid).set({vinList:[...vinSet],chkCnt,fndList,name:currentUser.displayName,updatedAt:firebase.firestore.FieldValue.serverTimestamp()}).then(()=>showToast('Saved'));},600);}
+
+auth.onAuthStateChanged(user=>{
+  clearTimeout(loadingTimeout);if(user){currentUser=user;ALL_SCREENS.forEach(s=>document.getElementById(s).classList.add('hidden'));document.getElementById('loading').classList.add('hidden');document.getElementById('app').style.display='block';document.getElementById('h-user').textContent='— '+( user.displayName||user.email);document.getElementById('result').style.display='none';startSync(user.uid);goTab('check');}else{currentUser=null;if(unsub){unsub();unsub=null;}document.getElementById('app').style.display='none';document.getElementById('loading').classList.add('hidden');showScreen('screen-login');}});
+
+function ui(){document.getElementById('h-total').textContent=vinSet.size;document.getElementById('h-found').textContent=fndList.length;document.getElementById('s-total').textContent=vinSet.size;document.getElementById('s-chk').textContent=chkCnt;document.getElementById('s-fnd').textContent=fndList.length;document.getElementById('fnd-cnt').textContent=fndList.length+' records';document.getElementById('list-cnt').textContent=vinSet.size;}
+function renderVList(){const b=document.getElementById('vlist');if(!vinSet.size){b.innerHTML='<div class="empty-state">No VINs have been added</div>';return;}b.innerHTML=[...vinSet].map((v,i)=>`<div class="vin-table-row"><span>${i+1}. ${v}</span><button class="del-btn" onclick="delV('${v}')"><svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></div>`).join('');}
+function renderFList(){const el=document.getElementById('found-list');if(!fndList.length){el.innerHTML='<div class="empty-state">No problem vehicles have been detected</div>';return;}el.innerHTML=fndList.map((f,i)=>`<div class="table-row"><span>${i+1}. ${f.vin}</span><span class="row-time">${f.time}</span></div>`).join('');}
+function delV(v){vinSet.delete(v);renderVList();ui();saveToCloud();}
+function addOne(){const inp=document.getElementById('add-in');const v=inp.value.trim();if(!v)return;vinSet.add(v);inp.value='';renderVList();ui();saveToCloud();}
+function addBulk(){const ta=document.getElementById('bulk-in');ta.value.split('\n').map(l=>l.trim().toUpperCase()).filter(Boolean).forEach(v=>vinSet.add(v));ta.value='';renderVList();ui();saveToCloud();}
+function clrAll(){if(!confirm('Delete all VIN data for this account?'))return;vinSet=new Set();fndList=[];chkCnt=0;renderVList();renderFList();ui();saveToCloud();document.getElementById('result').style.display='none';}
+function rstStats(){if(!confirm('Reset all statistics?'))return;fndList=[];chkCnt=0;renderFList();ui();saveToCloud();}
+
+function showResult(v){const found=vinSet.has(v);const el=document.getElementById('result');el.style.display='none';setTimeout(()=>{el.className='result-card '+(found?'bad':'good');if(found){document.getElementById('r-icon-svg').innerHTML='<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>';document.getElementById('r-label-text').textContent='Problem Detected';}else{document.getElementById('r-icon-svg').innerHTML='<polyline points="20 6 9 17 4 12"/>';document.getElementById('r-label-text').textContent='Passed';}document.getElementById('r-title').textContent=found?'Problem Vehicle':'No Issues Found';document.getElementById('r-sub').textContent=found?'This vehicle is recorded on the problem list':'This vehicle is not on the problem list';document.getElementById('r-vin').textContent=v;el.style.display='block';chkCnt++;if(found&&!fndList.find(f=>f.vin===v)){fndList.push({vin:v,time:new Date().toLocaleTimeString()});renderFList();}ui();saveToCloud();},40);}
+function doCheck(){const v=document.getElementById('vin-in').value.trim().toUpperCase();if(!v)return;showResult(v);document.getElementById('vin-in').value='';document.getElementById('vin-in').focus();}
+function clrVin(){document.getElementById('vin-in').value='';document.getElementById('result').style.display='none';document.getElementById('vin-in').focus();}
+
+function makePDF(title,rows,filename){const{jsPDF}=window.jspdf;const doc=new jsPDF();const date=new Date().toLocaleDateString('en-GB');doc.setFillColor(13,17,23);doc.rect(0,0,210,22,'F');doc.setTextColor(255,255,255);doc.setFontSize(12);doc.setFont('helvetica','bold');doc.text('PDI VIN Checker',14,14);doc.setFontSize(8);doc.setFont('helvetica','normal');doc.text('Generated: '+date+' | User: '+(currentUser.displayName||currentUser.email),14,20);doc.setFillColor(244,245,247);doc.rect(0,22,210,10,'F');doc.setTextColor(107,114,128);doc.setFontSize(8);doc.setFont('helvetica','bold');doc.text('Total VINs: '+vinSet.size,14,29);doc.text('Checked: '+chkCnt,65,29);doc.text('Problems: '+fndList.length,116,29);doc.text(title,160,29);let y=42;doc.setFillColor(13,17,23);doc.rect(14,y-5,182,8,'F');doc.setTextColor(255,255,255);doc.setFontSize(8);doc.setFont('helvetica','bold');doc.text('No.',16,y);doc.text('VIN Number',28,y);doc.text('Time',165,y);y+=7;doc.setFont('courier','normal');doc.setFontSize(8);rows.forEach((row,i)=>{if(y>274){doc.addPage();y=20;}if(i%2===0){doc.setFillColor(244,245,247);doc.rect(14,y-5,182,7,'F');}doc.setTextColor(13,17,23);doc.text(String(i+1)+'.',16,y);doc.text(row.vin||row,28,y);if(row.time)doc.text(row.time,165,y);y+=7;});doc.setFontSize(7);doc.setTextColor(156,163,175);doc.text('PDI VIN Checker — Confidential — '+date,14,288);doc.save(filename);}
+function expAllPDF(){if(!vinSet.size){alert('No VINs in list');return;}makePDF('Full VIN List',[...vinSet],'PDI-VIN-List.pdf');}
+function expFoundPDF(){if(!fndList.length){alert('No problems detected yet');return;}makePDF('Problem Vehicles',fndList,'PDI-Problems.pdf');}
+
+function toggleScan(){if(isScanning)stopScan();else startScan();}
+function startScan(){isScanning=true;document.getElementById('s-text').textContent='Stop Scanning';document.getElementById('scan-btn').style.background='var(--danger)';document.getElementById('reader').style.display='block';document.getElementById('stop-scan').style.display='block';document.getElementById('scan-tip').style.display='block';html5QR=new Html5Qrcode("reader",{verbose:false});const cfg={fps:15,qrbox:{width:Math.min(window.innerWidth-60,280),height:90},aspectRatio:1.5,supportedScanTypes:[Html5QrcodeScanType.SCAN_TYPE_CAMERA],formatsToSupport:[Html5QrcodeSupportedFormats.CODE_128,Html5QrcodeSupportedFormats.CODE_39,Html5QrcodeSupportedFormats.QR_CODE,Html5QrcodeSupportedFormats.DATA_MATRIX,Html5QrcodeSupportedFormats.CODE_93],experimentalFeatures:{useBarCodeDetectorIfSupported:true},rememberLastUsedCamera:true};const onScan=(txt)=>{const c=txt.trim().toUpperCase();const m=c.match(/[A-HJ-NPR-Z0-9]{17}/);const vin=m?m[0]:c;stopScan();document.getElementById('vin-in').value=vin;showResult(vin);if(navigator.vibrate)navigator.vibrate(100);};html5QR.start({facingMode:"environment"},cfg,onScan,()=>{}).catch(()=>html5QR.start({facingMode:"user"},cfg,onScan,()=>{}).catch(()=>{alert('Camera access denied. Please allow camera access in Settings.');stopScan();}));}
+function stopScan(){isScanning=false;document.getElementById('s-text').textContent='Scan Barcode';document.getElementById('scan-btn').style.background='';document.getElementById('reader').style.display='none';document.getElementById('stop-scan').style.display='none';document.getElementById('scan-tip').style.display='none';if(html5QR){html5QR.stop().catch(()=>{});html5QR=null;}}
+function showAdminPrompt(){showScreen('screen-admin');document.getElementById('admin-code').value='';document.getElementById('admin-err').style.display='none';setTimeout(()=>document.getElementById('admin-code').focus(),300);}
+function checkAdminCode(){const code=document.getElementById('admin-code').value.trim();if(code==='ADMIN-PDI'){showScreen('screen-admin-panel');document.getElementById('a-name').value='';document.getElementById('a-email').value='';document.getElementById('a-pass').value='';document.getElementById('a-err').style.display='none';document.getElementById('a-ok').style.display='none';}else{document.getElementById('admin-err').style.display='block';document.getElementById('admin-code').value='';setTimeout(()=>document.getElementById('admin-err').style.display='none',2000);}}
+function adminCreateUser(){const name=document.getElementById('a-name').value.trim();const email=document.getElementById('a-email').value.trim();const pass=document.getElementById('a-pass').value;const err=document.getElementById('a-err');const ok=document.getElementById('a-ok');const btn=document.getElementById('a-btn');err.style.display='none';ok.style.display='none';if(!name||!email||!pass){err.textContent='Please complete all fields';err.style.display='block';return;}if(pass.length<6){err.textContent='Password must be at least 6 characters';err.style.display='block';return;}btn.disabled=true;btn.textContent='Creating...';auth.createUserWithEmailAndPassword(email,pass).then(c=>{return c.user.updateProfile({displayName:name}).then(()=>{ok.style.display='block';btn.disabled=false;btn.textContent='Create Account';document.getElementById('a-name').value='';document.getElementById('a-email').value='';document.getElementById('a-pass').value='';auth.signOut();});}).catch(e=>{err.textContent=e.message;err.style.display='block';btn.disabled=false;btn.textContent='Create Account';});}
+['check','stats','list'].forEach(id=>{document.getElementById('page-'+id).className='page'+(id===t?' active':'');});document.querySelectorAll('.nav-tab').forEach((el,i)=>{el.className='nav-tab'+(['check','stats','list'][i]===t?' active':'');});}
+</script>
+</body>
+</html>
